@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>My Code Runner</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, Arial, sans-serif;
+    margin: 0;
+    padding: 12px;
+    background: #1e1e2e;
+    color: #fff;
+  }
+  h2 { margin: 0 0 12px; font-size: 18px; }
+  textarea {
+    width: 100%;
+    height: 35vh;
+    background: #2a2a3d;
+    color: #eee;
+    border: 1px solid #444;
+    border-radius: 8px;
+    padding: 10px;
+    font-family: monospace;
+    font-size: 14px;
+    resize: vertical;
+  }
+  .buttons { display: flex; gap: 8px; margin: 10px 0; }
+  button {
+    flex: 1;
+    padding: 12px;
+    border: none;
+    border-radius: 8px;
+    background: #4a90d9;
+    color: white;
+    font-size: 15px;
+    font-weight: bold;
+  }
+  button.clear { background: #d94a4a; }
+  iframe {
+    width: 100%;
+    height: 40vh;
+    border: 1px solid #444;
+    border-radius: 8px;
+    background: white;
+  }
+  label { font-size: 13px; opacity: 0.7; }
+  iframe.fullscreen, #pyOutput.fullscreen {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 999;
+    border-radius: 0;
+    border: none;
+  }
+  .fs-btn { background: #333; }
+  #exitFs {
+    display: none;
+    position: fixed;
+    top: 10px;
+    right: 10px;
+    z-index: 1000;
+    background: #d94a4a;
+    color: white;
+    border: none;
+    border-radius: 50%;
+    width: 56px;
+    height: 56px;
+    font-size: 12px;
+    font-weight: bold;
+    cursor: grab;
+    touch-action: none;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+  }
+  #exitFs.show { display: block; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 10px; }
+  .tab {
+    flex: 1;
+    padding: 10px;
+    text-align: center;
+    background: #2a2a3d;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    opacity: 0.6;
+  }
+  .tab.active { background: #4a90d9; opacity: 1; }
+  #pyOutput {
+    width: 100%;
+    min-height: 40vh;
+    background: #111;
+    color: #0f0;
+    font-family: monospace;
+    font-size: 13px;
+    padding: 10px;
+    border-radius: 8px;
+    white-space: pre-wrap;
+    overflow-y: auto;
+    display: none;
+  }
+  #loadingMsg { font-size: 12px; opacity: 0.6; display: none; }
+</style>
+</head>
+<body>
+
+<button id="exitFs" onclick="handleExitClick()">✕</button>
+
+<h2>🧩 My Code Runner</h2>
+
+<div class="tabs">
+  <div class="tab active" id="tabHtml" onclick="switchMode('html')">HTML</div>
+  <div class="tab" id="tabPy" onclick="switchMode('python')">Python</div>
+</div>
+
+<label id="codeLabel">Paste your HTML code below:</label>
+<textarea id="code" placeholder="<h1>Hello world</h1>"></textarea>
+
+<div class="buttons">
+  <button onclick="runCode()">▶ Run</button>
+  <button class="clear" onclick="clearCode()">✕ Clear</button>
+  <button class="fs-btn" id="fsBtn" onclick="toggleFullscreen()">⛶ Full</button>
+</div>
+<div id="loadingMsg">Loading Python engine (needs internet first time)...</div>
+
+<iframe id="preview"></iframe>
+<div id="pyOutput"></div>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.1/full/pyodide.js"></script>
+<script>
+  let mode = 'html';
+  let pyodideReady = null;
+
+  // Load last saved code automatically (offline-persistent via localStorage)
+  window.onload = function() {
+    const saved = localStorage.getItem('lastCode_html');
+    if (saved) {
+      document.getElementById('code').value = saved;
+      runCode();
+    }
+  };
+
+  function switchMode(m) {
+    mode = m;
+    document.getElementById('tabHtml').classList.toggle('active', m === 'html');
+    document.getElementById('tabPy').classList.toggle('active', m === 'python');
+    document.getElementById('codeLabel').innerText = m === 'html' ? 'Paste your HTML code below:' : 'Paste your Python code below:';
+    document.getElementById('preview').style.display = m === 'html' ? 'block' : 'none';
+    document.getElementById('pyOutput').style.display = m === 'python' ? 'block' : 'none';
+    document.getElementById('fsBtn').style.display = 'block';
+    const saved = localStorage.getItem('lastCode_' + m);
+    document.getElementById('code').value = saved || '';
+  }
+
+  async function loadPyodideOnce() {
+    if (!pyodideReady) {
+      document.getElementById('loadingMsg').style.display = 'block';
+      pyodideReady = await loadPyodide();
+      document.getElementById('loadingMsg').style.display = 'none';
+    }
+    return pyodideReady;
+  }
+
+  async function runCode() {
+    const code = document.getElementById('code').value;
+    localStorage.setItem('lastCode_' + mode, code);
+
+    if (mode === 'html') {
+      document.getElementById('preview').srcdoc = code;
+    } else {
+      const out = document.getElementById('pyOutput');
+      out.innerText = 'Running...';
+      try {
+        const pyodide = await loadPyodideOnce();
+        pyodide.setStdout({ batched: (s) => { out.innerText += s + '\n'; } });
+        out.innerText = '';
+        await pyodide.runPythonAsync(code);
+      } catch (err) {
+        out.innerText += '\nError: ' + err;
+      }
+    }
+  }
+
+  function clearCode() {
+    document.getElementById('code').value = '';
+    document.getElementById('preview').srcdoc = '';
+    document.getElementById('pyOutput').innerText = '';
+    localStorage.removeItem('lastCode_' + mode);
+  }
+
+  function toggleFullscreen() {
+    const target = mode === 'html' ? document.getElementById('preview') : document.getElementById('pyOutput');
+    target.classList.toggle('fullscreen');
+    document.getElementById('exitFs').classList.toggle('show');
+  }
+
+  // Draggable floating exit button
+  (function makeDraggable() {
+    const btn = document.getElementById('exitFs');
+    let dragging = false, moved = false, offsetX = 0, offsetY = 0;
+
+    function start(x, y) {
+      dragging = true; moved = false;
+      const rect = btn.getBoundingClientRect();
+      offsetX = x - rect.left;
+      offsetY = y - rect.top;
+      btn.style.right = 'auto';
+      btn.style.top = rect.top + 'px';
+      btn.style.left = rect.left + 'px';
+    }
+    function move(x, y) {
+      if (!dragging) return;
+      moved = true;
+      let left = x - offsetX;
+      let top = y - offsetY;
+      left = Math.max(0, Math.min(window.innerWidth - btn.offsetWidth, left));
+      top = Math.max(0, Math.min(window.innerHeight - btn.offsetHeight, top));
+      btn.style.left = left + 'px';
+      btn.style.top = top + 'px';
+    }
+    function end() { dragging = false; }
+
+    btn.addEventListener('touchstart', e => { const t = e.touches[0]; start(t.clientX, t.clientY); }, { passive: true });
+    btn.addEventListener('touchmove', e => { const t = e.touches[0]; move(t.clientX, t.clientY); }, { passive: true });
+    btn.addEventListener('touchend', end);
+
+    btn.addEventListener('mousedown', e => start(e.clientX, e.clientY));
+    document.addEventListener('mousemove', e => move(e.clientX, e.clientY));
+    document.addEventListener('mouseup', end);
+
+    window.wasButtonDragged = () => moved;
+  })();
+
+  function handleExitClick() {
+    if (window.wasButtonDragged && window.wasButtonDragged()) return;
+    toggleFullscreen();
+  }
+</script>
+
+</body>
+</html>
